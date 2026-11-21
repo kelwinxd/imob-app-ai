@@ -215,8 +215,8 @@ Ao final vai o **hash do último evento** da cadeia (`auditHead`).
 
 | Arquivo | Papel |
 | --- | --- |
-| `gateways/payment-gateway.ts` | Interface `PaymentGateway`: `createCheckout`, `parseWebhook`, `getPayment`, `findByReference` |
-| `gateways/mercadopago.gateway.ts` | Checkout Pro (Pix e cartão) via REST, validação da assinatura `x-signature` (HMAC-SHA256), mapeamento de status |
+| `gateways/payment-gateway.ts` | Interface `PaymentGateway`: `createCheckout`, `parseWebhook`, `getPayment`, `findPayment` |
+| `gateways/mercadopago.gateway.ts` | Checkout Pro via **Orders API** (`POST /v1/orders`, `GET /v1/orders/{id}`), Pix e cartão, validação da assinatura `x-signature` (HMAC-SHA256) do evento `order`, mapeamento de status (`processed` = aprovado). A Preferences API não é usada: o Mercado Pago a marca como descontinuada |
 | `gateways/mock.gateway.ts` | Provedor falso: página `/pagamento/simulado/:id` com Aprovar/Recusar. Proibido em produção |
 | `gateways/index.ts` | Registro das estratégias, escolhida por `PAYMENT_PROVIDER`. Provedor novo = 1 classe + 1 linha aqui |
 | `billing.service.ts` | Checkout, sincronização e webhook; só conhece a interface |
@@ -224,7 +224,13 @@ Ao final vai o **hash do último evento** da cadeia (`auditHead`).
 
 **Fluxo:** o corretor escolhe o pacote → é criado um pedido `pending` → o navegador vai para o checkout do provedor → o provedor devolve para `/creditos?pagamento=<id>` → a tela consulta `POST /billing/payments/:id/sync` a cada 2,5 s por até 2 min. Em paralelo, o webhook `POST /api/billing/webhook/:provider` (sem login, com assinatura conferida) faz o mesmo. Nos dois caminhos **o status é relido do provedor**, nunca aceito do corpo da notificação, e aplicar o mesmo pagamento duas vezes não muda nada.
 
-O Mercado Pago só aceita retorno automático e webhook em endereços públicos com https. Em localhost, o crédito entra pela consulta da tela de retorno.
+**Configurar o Mercado Pago:**
+1. No [painel de integrações](https://www.mercadopago.com.br/developers/panel/app), crie uma aplicação **Checkout Pro** com tipo de API **Orders**. O nome não importa para o código.
+2. Copie o **Access Token de teste** (começa com `APP_USR`) para `MP_ACCESS_TOKEN`.
+3. Em **Configuração de Webhooks** (chave Teste/Produção), cadastre `https://<domínio>/api/billing/webhook/mercadopago` com o evento **Order (Mercado Pago)** e copie a assinatura secreta para `MP_WEBHOOK_SECRET`. A URL do webhook vem do painel, não do código.
+4. Teste com o **comprador de teste** (Contas de teste → Comprador), em aba anônima, com cartão de teste (ex.: Mastercard 5480 8328 0103 3311, CVV 123, 11/30). O nome do titular `APRO` (CPF 12345678909) aprova e `OTHE` recusa.
+
+O retorno automático só funciona em https. Para testar no computador, use um túnel (`cloudflared tunnel --url http://localhost:5300`) e coloque o endereço dele em `PUBLIC_BASE_URL`; o Vite já aceita `*.trycloudflare.com` e `*.ngrok-free.app`. Sem túnel, o crédito entra pela consulta da tela de retorno. O e-mail da conta do app não é enviado ao Mercado Pago: quem paga se identifica na página dele.
 
 ---
 

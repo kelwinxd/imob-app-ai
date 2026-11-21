@@ -2,42 +2,46 @@ import { createHmac, timingSafeEqual } from "node:crypto";
 import type { PaymentStatus } from "@imob/shared";
 import {
   GatewayError, WebhookSignatureError,
-  type CheckoutRequest, type CheckoutSession, type GatewayPayment, type PaymentGateway, type WebhookRequest,
+  type CheckoutRequest, type CheckoutSession, type GatewayPayment, type PaymentGateway, type PaymentLookup, type WebhookRequest,
 } from "./payment-gateway";
 
 const API = "https://api.mercadopago.com";
 
-// Checkout Pro: o comprador paga com Pix ou cartão numa página do Mercado Pago e volta para o app.
-// Referências: /checkout/preferences, /v1/payments/{id}, /v1/payments/search e a assinatura x-signature dos webhooks.
+// Checkout Pro via Orders API: uma "order" com um único id do início ao fim (criação, pagamento, cancelamento,
+// estorno). O comprador paga com Pix ou cartão na página do Mercado Pago (checkout_url) e volta para o app.
+// Referências: POST /v1/orders, GET /v1/orders/{id}, evento "order" e assinatura x-signature dos webhooks.
 export interface MercadoPagoConfig {
   accessToken: string;
   webhookSecret: string;
 }
 
-interface MpPayment {
-  id: number | string;
+interface MpOrder {
+  id: string;
   status: string;
+  status_detail: string;
   external_reference: string | null;
-  transaction_amount: number;
+  total_amount: string;
 }
 
-// "authorized" (cartão reservado e não capturado) e "in_mediation" (disputa aberta) ainda não liberam créditos.
+// "processed" = pago e creditado (com ou sem estorno parcial). "action_required" (autorizado sem captura) e
+// "processing" (em análise) ainda não liberam créditos.
 const STATUS: Record<string, PaymentStatus> = {
-  approved: "approved",
-  pending: "pending",
-  in_process: "pending",
-  authorized: "pending",
-  in_mediation: "pending",
-  rejected: "rejected",
-  cancelled: "cancelled",
+  created: "pending",
+  processing: "pending",
+  action_required: "pending",
+  processed: "approved",
+  failed: "rejected",
+  canceled: "cancelled",
   refunded: "refunded",
-  charged_back: "refunded",
 };
 
 const header = (h: WebhookRequest["headers"], name: string) => {
   const v = h[name];
   return Array.isArray(v) ? v[0] : v;
 };
+
+const toCents = (amount: string) => Math.round(Number(amount) * 100);
+const toAmount = (cents: number) => (cents / 100).toFixed(2);
 
 export class MercadoPagoGateway implements PaymentGateway {
   readonly provider = "mercadopago" as const;
@@ -52,36 +56,49 @@ export class MercadoPagoGateway implements PaymentGateway {
     });
     const body = (await res.json().catch(() => null)) as unknown;
     if (!res.ok) {
-      const message = (body as { message?: string } | null)?.message ?? `HTTP ${res.status}`;
+      const b = body as { message?: string; errors?: { message?: string }[] } | null;
+      const message = b?.errors?.[0]?.message ?? b?.message ?? `HTTP ${res.status}`;
       throw new GatewayError(`Mercado Pago recusou a requisição: ${message}`, body);
     }
     return body as T;
   }
 
   async createCheckout(r: CheckoutRequest): Promise<CheckoutSession> {
-    // O Mercado Pago só aceita retorno automático e notificação para endereços públicos em https.
-    const isPublic = (url: string) => url.startsWith("https://");
-    const pref = await this.request<{ id: string; init_point: string }>("/checkout/preferences", {
+    // O Mercado Pago só faz o retorno automático para endereços públicos em https. O webhook não vai na order:
+    // a URL é configurada no painel (Webhooks, evento "Order"), com chave de Teste e de Produção.
+    const amount = toAmount(r.amountCents);
+    const order = await this.request<MpOrder & { checkout_url: string }>("/v1/orders", {
       method: "POST",
       headers: { "X-Idempotency-Key": r.paymentId },
       body: JSON.stringify({
-        items: [{ id: r.paymentId, title: r.description, quantity: 1, unit_price: r.amountCents / 100, currency_id: "BRL" }],
-        payer: { email: r.payerEmail },
+        type: "online",
+        processing_mode: "manual",
+        capture_mode: "automatic",
+        total_amount: amount,
         external_reference: r.paymentId,
-        back_urls: { success: r.returnUrl, failure: r.returnUrl, pending: r.returnUrl },
-        ...(isPublic(r.returnUrl) ? { auto_return: "approved" } : {}),
-        ...(isPublic(r.notificationUrl) ? { notification_url: r.notificationUrl } : {}),
-        statement_descriptor: "STAGING RECIBO",
+        description: r.description,
+        // Sem "payer": quem paga se identifica na página do Mercado Pago. Mandar o e-mail da conta do app
+        // misturaria conta real com conta de teste nos testes e não é exigido.
+        items: [{ title: r.description, unit_price: amount, quantity: 1 }],
+        config: {
+          online: {
+            success_url: r.returnUrl,
+            failure_url: r.returnUrl,
+            pending_url: r.returnUrl,
+            ...(r.returnUrl.startsWith("https://") ? { auto_return: "all" } : {}),
+          },
+        },
       }),
     });
-    return { checkoutRef: pref.id, checkoutUrl: pref.init_point };
+    return { checkoutRef: order.id, checkoutUrl: order.checkout_url };
   }
 
-  // Assinatura: x-signature = "ts=<ts>,v1=<hmac>", com HMAC-SHA256 do texto "id:<data.id>;request-id:<x-request-id>;ts:<ts>;".
+  // Assinatura: x-signature = "ts=<ts>,v1=<hmac>", com HMAC-SHA256 de "id:<data.id>;request-id:<x-request-id>;ts:<ts>;".
+  // O data.id alfanumérico entra em minúsculas no texto assinado (ex.: ORD01... → ord01...).
   parseWebhook({ headers, query, body }: WebhookRequest): string | null {
     const type = (query.type ?? (body as { type?: string } | null)?.type) as string | undefined;
     const dataId = (query["data.id"] ?? (body as { data?: { id?: string } } | null)?.data?.id) as string | undefined;
-    if (type !== "payment" || !dataId) return null;
+    if (type !== "order" || !dataId) return null;
 
     const signature = header(headers, "x-signature") ?? "";
     const parts = Object.fromEntries(signature.split(",").map((p) => p.trim().split("=", 2) as [string, string]));
@@ -95,24 +112,19 @@ export class MercadoPagoGateway implements PaymentGateway {
     return String(dataId);
   }
 
-  private toGatewayPayment(p: MpPayment): GatewayPayment {
+  async getPayment(orderId: string): Promise<GatewayPayment> {
+    const order = await this.request<MpOrder>(`/v1/orders/${encodeURIComponent(orderId)}`);
     return {
-      providerPaymentId: String(p.id),
-      reference: p.external_reference ?? "",
-      status: STATUS[p.status] ?? "pending",
-      amountCents: Math.round(p.transaction_amount * 100),
-      raw: p,
+      providerPaymentId: order.id,
+      reference: order.external_reference ?? "",
+      status: STATUS[order.status] ?? "pending",
+      amountCents: toCents(order.total_amount),
+      raw: order,
     };
   }
 
-  async getPayment(providerPaymentId: string): Promise<GatewayPayment> {
-    return this.toGatewayPayment(await this.request<MpPayment>(`/v1/payments/${encodeURIComponent(providerPaymentId)}`));
-  }
-
-  async findByReference(reference: string): Promise<GatewayPayment | null> {
-    const params = new URLSearchParams({ external_reference: reference, sort: "date_created", criteria: "desc" });
-    const { results } = await this.request<{ results: MpPayment[] }>(`/v1/payments/search?${params}`);
-    const best = results.find((p) => p.status === "approved") ?? results[0];
-    return best ? this.toGatewayPayment(best) : null;
+  // A order existe desde o checkout, então a consulta é direta pelo id guardado no pedido.
+  async findPayment({ checkoutRef }: PaymentLookup): Promise<GatewayPayment | null> {
+    return checkoutRef ? this.getPayment(checkoutRef) : null;
   }
 }

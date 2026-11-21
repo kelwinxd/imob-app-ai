@@ -4,13 +4,14 @@ import type { PaymentProvider, PaymentStatus } from "@imob/shared";
 // ou outro) é uma implementação trocável, escolhida em ./index.ts pela variável PAYMENT_PROVIDER.
 //
 // Regra de confiança: o provedor é a fonte da verdade. Webhook e retorno do checkout só dizem "olhe este pagamento";
-// o status é sempre lido de novo do provedor (getPayment/findByReference) antes de liberar créditos.
+// o status é sempre lido de novo do provedor (getPayment/findPayment) antes de liberar créditos.
 
 export interface CheckoutRequest {
   /** Id do pagamento no nosso banco; volta como `reference` em GatewayPayment. */
   paymentId: string;
   description: string;
   amountCents: number;
+  /** E-mail da conta no app. Cada provedor decide se usa (o Mercado Pago não usa). */
   payerEmail: string;
   /** Para onde o provedor devolve o comprador ao terminar (aprovado, recusado ou pendente). */
   returnUrl: string;
@@ -33,6 +34,14 @@ export interface GatewayPayment {
   raw: unknown;
 }
 
+/** O que o nosso pedido sabe para localizar o pagamento no provedor. */
+export interface PaymentLookup {
+  /** O nosso id de pagamento. */
+  reference: string;
+  /** Id do checkout no provedor, quando ele devolveu um (a order do Mercado Pago). */
+  checkoutRef: string | null;
+}
+
 export interface WebhookRequest {
   headers: Record<string, string | string[] | undefined>;
   query: Record<string, unknown>;
@@ -48,8 +57,8 @@ export interface PaymentGateway {
    */
   parseWebhook(request: WebhookRequest): string | null;
   getPayment(providerPaymentId: string): Promise<GatewayPayment>;
-  /** Pagamento mais relevante feito para a nossa referência (o aprovado, se houver), ou null se ainda não há nenhum. */
-  findByReference(reference: string): Promise<GatewayPayment | null>;
+  /** Situação atual do pagamento de um pedido nosso, ou null se o provedor ainda não tem nada para ele. */
+  findPayment(lookup: PaymentLookup): Promise<GatewayPayment | null>;
 }
 
 export class WebhookSignatureError extends Error {}

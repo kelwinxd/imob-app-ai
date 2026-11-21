@@ -1,5 +1,5 @@
 import type { PaymentStatus } from "@imob/shared";
-import type { CheckoutRequest, CheckoutSession, GatewayPayment, PaymentGateway } from "./payment-gateway";
+import type { CheckoutRequest, CheckoutSession, GatewayPayment, PaymentGateway, PaymentLookup } from "./payment-gateway";
 
 interface MockPayment {
   status: PaymentStatus;
@@ -35,7 +35,7 @@ export class MockGateway implements PaymentGateway {
     return { providerPaymentId, reference, status: p?.status ?? "pending", amountCents: p?.amountCents ?? 0, raw: { simulado: true } };
   }
 
-  async findByReference(reference: string): Promise<GatewayPayment | null> {
+  async findPayment({ reference }: PaymentLookup): Promise<GatewayPayment | null> {
     if (!this.payments.has(reference)) return null;
     return this.getPayment(`mock-${reference}`);
   }

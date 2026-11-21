@@ -122,7 +122,7 @@ export async function syncPayment(userId: string, paymentId: string): Promise<{ 
     const gateway = findGateway(row.provider);
     if (gateway) {
       try {
-        const gp = await gateway.findByReference(row.id);
+        const gp = await gateway.findPayment({ reference: row.id, checkoutRef: row.checkoutRef });
         if (gp) await applyGatewayPayment(row.provider, gp);
       } catch (err) {
         // Falha temporária do provedor: o pedido continua pendente e o webhook ou a próxima consulta resolvem.

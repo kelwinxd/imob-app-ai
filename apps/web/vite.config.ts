@@ -9,6 +9,9 @@ export default defineConfig({
   server: {
     port: 5300,
     strictPort: true,
+    // Túneis https para testar o retorno e os webhooks do Mercado Pago no computador local
+    // (cloudflared tunnel --url http://localhost:5300, ou ngrok). Só vale no servidor de desenvolvimento.
+    allowedHosts: [".trycloudflare.com", ".ngrok-free.app"],
     proxy: {
       "/api": API,
       "/i/": API,
