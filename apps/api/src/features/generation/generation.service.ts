@@ -10,6 +10,7 @@ import { badRequest, conflict, notFound, unprocessable } from "../../shared/http
 import { enqueue, QUEUES } from "../../shared/queue";
 import { keys, storage } from "../../shared/storage";
 import { appendEvent } from "../audit/audit.service";
+import { ensurePropertyUnlocked } from "../billing/credits.service";
 import { deriveStagingStatus, getOwnedStaging, getStagingDetail, loadBundle, needsGeneration } from "../stagings/stagings.model";
 
 export async function startGeneration(userId: string, stagingId: string, rawInput: GenerateInput): Promise<StagingDetailDTO> {
@@ -27,6 +28,8 @@ export async function startGeneration(userId: string, stagingId: string, rawInpu
   if (targets.some((p) => !p.include)) throw badRequest("Marque a foto para decorar antes de gerar.");
   if (targets.some((p) => p.status === "generating")) throw conflict("Esta foto já está sendo gerada.");
   if (targets.length === 0) throw conflict("Todas as fotos marcadas já foram decoradas com essas escolhas.", "NOTHING_TO_GENERATE");
+  // Cobra antes de qualquer chamada à IA. Na primeira geração do imóvel debita 1 crédito; depois não cobra mais.
+  await ensurePropertyUnlocked(userId, property.id);
 
   for (const p of targets) {
     await db

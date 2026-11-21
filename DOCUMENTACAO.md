@@ -200,6 +200,32 @@ Ao final vai o **hash do último evento** da cadeia (`auditHead`).
 - A cada 30 s, o worker procura fotos `classifying`, fotos de decoração `generating` e decorações `publishing` sem nenhum job vivo (`created`, `retry` ou `active`) na fila. Uma linha só vira `failed` se aparecer órfã em **duas varreduras seguidas**, para não derrubar uma geração que acabou de ser gravada e ainda vai ser enfileirada.
 - Mensagens mostradas: "a análise foi interrompida…", "A geração foi interrompida… Gere esta foto de novo.", "A publicação foi interrompida… Publique de novo.". A partir daí valem os caminhos normais de nova tentativa, e o slug é mantido na republicação.
 
+### 4.13 Créditos e pagamento
+
+**Regras**
+- **1 crédito libera 1 imóvel.** O débito acontece na **primeira geração** do imóvel, antes de enfileirar qualquer chamada à IA. Sem saldo, a API responde 402 `PAYMENT_REQUIRED` e nada é gerado. Depois de liberado (`properties.unlocked_at`), novas decorações e gerações daquele imóvel não cobram.
+- Se a primeira geração falhar, o imóvel continua liberado e o corretor tenta de novo sem pagar outra vez.
+- Conta nova ganha `SIGNUP_BONUS_CREDITS` (padrão 1). A migração `0007` deu o mesmo bônus às contas existentes e liberou os imóveis que já tinham gerado.
+- O saldo nunca é guardado: é a soma de `credit_ledger` (`bonus_cadastro`, `compra`, `estorno`, `liberar_imovel`). Os índices únicos parciais impedem crédito duplicado por pagamento e débito duplicado por imóvel. Um lock na linha do usuário serializa débitos simultâneos (testado: duas gerações ao mesmo tempo com 1 crédito → uma passa e a outra recebe 402).
+- Pacotes (`CREDIT_PACKAGES`, **preços provisórios**): Avulso, 1 crédito, R$ 39; Corretor, 5 créditos, R$ 149; Imobiliária, 25 créditos, R$ 599. O valor e os créditos ficam gravados no pedido.
+- Estados do pagamento: `pending` → `approved` | `rejected` | `cancelled`, e `approved` → `refunded` (estorno ou chargeback lança créditos negativos; o saldo pode ficar negativo). Um aprovado nunca volta para pendente ou recusado; estorno é final. Valor divergente do pedido não libera créditos.
+- O evento `liberar_imovel` entra na cadeia de eventos do imóvel.
+
+**Arquitetura (Strategy)** em `apps/api/src/features/billing/`:
+
+| Arquivo | Papel |
+| --- | --- |
+| `gateways/payment-gateway.ts` | Interface `PaymentGateway`: `createCheckout`, `parseWebhook`, `getPayment`, `findByReference` |
+| `gateways/mercadopago.gateway.ts` | Checkout Pro (Pix e cartão) via REST, validação da assinatura `x-signature` (HMAC-SHA256), mapeamento de status |
+| `gateways/mock.gateway.ts` | Provedor falso: página `/pagamento/simulado/:id` com Aprovar/Recusar. Proibido em produção |
+| `gateways/index.ts` | Registro das estratégias, escolhida por `PAYMENT_PROVIDER`. Provedor novo = 1 classe + 1 linha aqui |
+| `billing.service.ts` | Checkout, sincronização e webhook; só conhece a interface |
+| `credits.service.ts` | Livro-caixa: saldo, bônus e débito por imóvel |
+
+**Fluxo:** o corretor escolhe o pacote → é criado um pedido `pending` → o navegador vai para o checkout do provedor → o provedor devolve para `/creditos?pagamento=<id>` → a tela consulta `POST /billing/payments/:id/sync` a cada 2,5 s por até 2 min. Em paralelo, o webhook `POST /api/billing/webhook/:provider` (sem login, com assinatura conferida) faz o mesmo. Nos dois caminhos **o status é relido do provedor**, nunca aceito do corpo da notificação, e aplicar o mesmo pagamento duas vezes não muda nada.
+
+O Mercado Pago só aceita retorno automático e webhook em endereços públicos com https. Em localhost, o crédito entra pela consulta da tela de retorno.
+
 ---
 
 ## 5. Estados
@@ -235,6 +261,10 @@ draft ──(estilo+padrão)──► ready ──gerar──► generating ─�
 | `generations` | id, staging_id, photo_id, model, quality, size, template_version, room, style, standard, options, prompt, input_key, input_sha256, usage |
 | `variations` | id, generation_id, photo_id, index, key, preview_key, sha256, verdict, check (jsonb), edge_score |
 | `audit_events` | id, property_id, ts, action, payload (texto), prev_hash, hash |
+| `payments` | id, user_id, provider, checkout_ref, provider_payment_id, package_id, credits, amount_cents, status, raw, approved_at |
+| `credit_ledger` | id, user_id, delta, reason, payment_id, property_id |
+
+`properties` também tem `unlocked_at` (quando o crédito do imóvel foi debitado).
 
 As migrações (`apps/api/drizzle/`) são aplicadas automaticamente quando a API sobe. A fila pg-boss usa o schema `pgboss` no mesmo banco.
 
@@ -268,6 +298,11 @@ Tudo sob `/api` exige sessão, exceto `/api/health` e `/api/auth/register|login|
 | GET | `/api/stagings/:id/photos/:photoId/final` | Final com selo |
 | POST | `/api/stagings/:id/publish` | Publicar |
 | GET | `/api/stagings/:id/downloads/dossier.pdf` · `qrcode.png` · `portals/:portal.zip` | Downloads |
+| GET | `/api/billing` | Saldo, pacotes e compras |
+| POST | `/api/billing/checkout` | `{ packageId }` → `{ payment, checkoutUrl }` |
+| GET / POST | `/api/billing/payments/:id` · `/:id/sync` | Pedido / consultar o provedor agora |
+| POST | `/api/billing/payments/:id/simulate` | `{ status }`: só com o provedor simulado |
+| POST | `/api/billing/webhook/:provider` | Notificação do provedor (sem login) |
 | GET | `/i/:slug` · `/i/:slug/logo.png` · `/i/:slug/img/:photoId/decorada.jpg` | Página pública |
 
 Erros sempre no formato `{ error: { code, message, details? } }`, com mensagens em português.
@@ -289,6 +324,10 @@ Erros sempre no formato `{ error: { code, message, details? } }`, com mensagens 
 | `AI_MOCK` | `false` | IA simulada |
 | `RUN_WORKER` | `true` | Worker no mesmo processo da API |
 | `WORKER_CONCURRENCY` | `2` | Gerações simultâneas (1–8) |
+| `PAYMENT_PROVIDER` | `mock` | `mock` (simulado; proibido em produção) ou `mercadopago` |
+| `MP_ACCESS_TOKEN` | — | Token do Mercado Pago (obrigatório com `mercadopago`) |
+| `MP_WEBHOOK_SECRET` | — | Segredo da assinatura dos webhooks (obrigatório com `mercadopago`) |
+| `SIGNUP_BONUS_CREDITS` | `1` | Créditos grátis por conta nova |
 
 ---
 
@@ -300,7 +339,7 @@ Comparação entre o código atual e o escopo do [planejamento](Staging%20com%20
 
 | # | Item | Situação |
 | --- | --- | --- |
-| 1 | **Cobrança** (Mercado Pago, Pix + cartão, créditos por pacote) | Nada implementado: sem tabelas `payments` e `credit_ledger`, sem rotas `/billing/*`, sem débito de crédito. Qualquer usuário gera sem limite. Também falta decidir quando o crédito é debitado (na primeira geração ou na publicação) |
+| 1 | ~~**Cobrança**~~ | Implementada em 20/11/2026 (seção 4.13). Falta: testar o Mercado Pago com credenciais de teste reais, confirmar os preços nas entrevistas e definir o endereço público do webhook no deploy |
 | 2 | **Storage em nuvem** (R2/S3) | Só `LocalStorage`, em disco. Sem bucket de originais com bloqueio de exclusão, sem URL pré-assinada. Hoje o upload passa pela API (multer em memória, até 20 × 25 MB) |
 | 3 | **Deploy** | Sem Dockerfile da API/web, sem script de start de produção na raiz, sem build servindo o front. Em produção, `/i/` e `/api` precisam de um proxy reverso para a API (hoje é o Vite que faz isso), e `PUBLIC_BASE_URL` precisa ser o domínio curto final |
 | 4 | **Cota e limite de gasto no app** | Sem cota diária de gerações por usuário e sem rate limit na página pública e nas rotas de geração (o plano prevê os dois) |

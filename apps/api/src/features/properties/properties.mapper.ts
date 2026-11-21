@@ -38,6 +38,7 @@ export function toPropertySummaryDTO(p: PropertyRow, photos: PhotoRow[], staging
     photoCount: photos.length,
     stagingCount: stagings.length,
     publishedCount: stagings.filter((s) => s.publishedAt).length,
+    unlocked: Boolean(p.unlockedAt),
     createdAt: p.createdAt.toISOString(),
   };
 }

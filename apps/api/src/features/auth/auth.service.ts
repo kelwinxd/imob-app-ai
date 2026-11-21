@@ -6,6 +6,7 @@ import type { LoginInput, RegisterInput, UserDTO } from "@imob/shared";
 import { db } from "../../db/client";
 import { sessions, users, type UserRow } from "../../db/schema";
 import { conflict, unauthorized } from "../../shared/http";
+import { grantSignupBonus } from "../billing/credits.service";
 
 export const SESSION_TTL_MS = 30 * 24 * 60 * 60 * 1000;
 
@@ -24,6 +25,7 @@ export async function register(input: RegisterInput): Promise<{ user: UserDTO; t
   const [existing] = await db.select({ id: users.id }).from(users).where(eq(users.email, input.email));
   if (existing) throw conflict("Já existe uma conta com esse e-mail.", "EMAIL_TAKEN");
   const [user] = await db.insert(users).values({ name: input.name, email: input.email, passwordHash: await hash(input.password) }).returning();
+  await grantSignupBonus(user.id);
   return { user: toUserDTO(user), token: await createSession(user.id) };
 }
 

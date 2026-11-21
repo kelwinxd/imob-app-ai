@@ -155,6 +155,8 @@ export interface ReferenceImageDTO {
 export interface StagingDetailDTO extends StagingSummaryDTO {
   propertyId: string;
   propertyTitle: string;
+  /** Falso até a primeira geração do imóvel, que consome 1 crédito. */
+  propertyUnlocked: boolean;
   furnitureColors: string[];
   customInstructions: string;
   pageTheme: PageTheme;
@@ -178,6 +180,8 @@ export interface PropertySummaryDTO {
   photoCount: number;
   stagingCount: number;
   publishedCount: number;
+  /** Já consumiu o crédito: novas gerações deste imóvel não cobram. */
+  unlocked: boolean;
   createdAt: string;
 }
 

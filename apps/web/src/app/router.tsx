@@ -5,6 +5,8 @@ import { GuestLayout, ProtectedLayout } from "../features/auth/containers/RouteG
 import { NewPropertyPage } from "../features/properties/pages/NewPropertyPage";
 import { PropertiesPage } from "../features/properties/pages/PropertiesPage";
 import { PropertyPage } from "../features/properties/pages/PropertyPage";
+import { CreditsPage } from "../features/billing/pages/CreditsPage";
+import { MockCheckoutPage } from "../features/billing/pages/MockCheckoutPage";
 import { ProfilePage } from "../features/profile/pages/ProfilePage";
 import { StagingPage } from "../features/stagings/pages/StagingPage";
 import { EmptyState } from "../shared/ui/EmptyState";
@@ -34,6 +36,8 @@ export const router = createBrowserRouter([
       { path: "/imoveis/:id", element: <PropertyPage /> },
       { path: "/imoveis/:id/decoracoes/:stagingId", element: <StagingPage /> },
       { path: "/perfil", element: <ProfilePage /> },
+      { path: "/creditos", element: <CreditsPage /> },
+      { path: "/pagamento/simulado/:paymentId", element: <MockCheckoutPage /> },
     ],
   },
   { path: "*", element: <NotFound /> },

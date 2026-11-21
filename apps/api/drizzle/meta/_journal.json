@@ -50,6 +50,13 @@
       "when": 1793568957949,
       "tag": "0006_link_publico",
       "breakpoints": true
+    },
+    {
+      "idx": 7,
+      "version": "7",
+      "when": 1795210215663,
+      "tag": "0007_cobranca",
+      "breakpoints": true
     }
   ]
 }

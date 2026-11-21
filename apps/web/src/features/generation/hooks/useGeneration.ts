@@ -1,15 +1,21 @@
 import { useState } from "react";
-import { useMutation } from "@tanstack/react-query";
+import { useMutation, useQueryClient } from "@tanstack/react-query";
 import type { StagingPhotoDTO, VariationDTO } from "@imob/shared";
-import { errorText } from "../../../shared/api/http";
+import { errorText, isApiError } from "../../../shared/api/http";
+import { billingKey } from "../../billing/hooks/useBilling";
 import { stagingsApi } from "../../stagings/api/stagings.api";
 import { useApplyStagingDetail } from "../../stagings/hooks/useStagings";
 
 export function useGenerate(stagingId: string) {
   const apply = useApplyStagingDetail();
+  const qc = useQueryClient();
   const mutation = useMutation({
     mutationFn: (input: { variations: number; photoIds?: string[] }) => stagingsApi.generate(stagingId, input),
-    onSuccess: apply,
+    onSuccess: (detail) => {
+      apply(detail);
+      // A primeira geração do imóvel consome 1 crédito.
+      void qc.invalidateQueries({ queryKey: billingKey, exact: true });
+    },
   });
   return {
     generateAll: (variations: number) => mutation.mutate({ variations }),
@@ -17,6 +23,7 @@ export function useGenerate(stagingId: string) {
     starting: mutation.isPending,
     startingPhotoId: mutation.isPending ? mutation.variables?.photoIds?.[0] : undefined,
     error: mutation.error ? errorText(mutation.error) : null,
+    needsCredits: isApiError(mutation.error) && mutation.error.code === "PAYMENT_REQUIRED",
   };
 }
 

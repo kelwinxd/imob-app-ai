@@ -1,6 +1,8 @@
+import { sql } from "drizzle-orm";
 import { bigint, bigserial, boolean, index, integer, jsonb, pgTable, primaryKey, real, text, timestamp, uniqueIndex, uuid } from "drizzle-orm/pg-core";
 import type {
-  Classification, FurnitureColorId, PageTheme, Purpose, Quality, Room, Standard, StagingPhotoStatus, Style, VariationCheck, Verdict,
+  Classification, FurnitureColorId, PageTheme, PaymentProvider, PaymentStatus, Purpose, Quality, Room, Standard, StagingPhotoStatus, Style,
+  VariationCheck, Verdict,
 } from "@imob/shared";
 
 const createdAt = () => timestamp("created_at", { withTimezone: true }).notNull().defaultNow();
@@ -46,6 +48,8 @@ export const properties = pgTable(
     areaM2: real("area_m2"),
     neighborhood: text("neighborhood").notNull().default(""),
     city: text("city").notNull().default(""),
+    /** Quando o crédito do imóvel foi debitado (primeira geração). Nulo = ainda não liberado. */
+    unlockedAt: timestamp("unlocked_at", { withTimezone: true }),
     createdAt: createdAt(),
   },
   (t) => [index("properties_user_idx").on(t.userId)],
@@ -208,7 +212,52 @@ export const auditEvents = pgTable(
   (t) => [index("audit_events_property_idx").on(t.propertyId, t.id)],
 );
 
+export const payments = pgTable(
+  "payments",
+  {
+    id: uuid("id").primaryKey().defaultRandom(),
+    userId: uuid("user_id").notNull().references(() => users.id, { onDelete: "cascade" }),
+    provider: text("provider").$type<PaymentProvider>().notNull(),
+    /** Id do checkout no provedor (preferência do Mercado Pago). */
+    checkoutRef: text("checkout_ref"),
+    /** Id do pagamento no provedor, conhecido quando ele avisa. */
+    providerPaymentId: text("provider_payment_id"),
+    packageId: text("package_id").notNull(),
+    credits: integer("credits").notNull(),
+    amountCents: integer("amount_cents").notNull(),
+    status: text("status").$type<PaymentStatus>().notNull().default("pending"),
+    raw: jsonb("raw"),
+    createdAt: createdAt(),
+    updatedAt: timestamp("updated_at", { withTimezone: true }).notNull().defaultNow(),
+    approvedAt: timestamp("approved_at", { withTimezone: true }),
+  },
+  (t) => [index("payments_user_idx").on(t.userId), uniqueIndex("payments_provider_payment_idx").on(t.provider, t.providerPaymentId)],
+);
+
+export type CreditReason = "bonus_cadastro" | "compra" | "estorno" | "liberar_imovel";
+
+// Saldo = soma de delta. Os índices únicos parciais tornam crédito de compra, estorno e débito por imóvel idempotentes:
+// um webhook repetido ou duas gerações simultâneas não lançam duas vezes.
+export const creditLedger = pgTable(
+  "credit_ledger",
+  {
+    id: bigserial("id", { mode: "number" }).primaryKey(),
+    userId: uuid("user_id").notNull().references(() => users.id, { onDelete: "cascade" }),
+    delta: integer("delta").notNull(),
+    reason: text("reason").$type<CreditReason>().notNull(),
+    paymentId: uuid("payment_id").references(() => payments.id, { onDelete: "set null" }),
+    propertyId: uuid("property_id").references(() => properties.id, { onDelete: "set null" }),
+    createdAt: createdAt(),
+  },
+  (t) => [
+    index("credit_ledger_user_idx").on(t.userId),
+    uniqueIndex("credit_ledger_payment_reason_idx").on(t.paymentId, t.reason).where(sql`${t.paymentId} is not null`),
+    uniqueIndex("credit_ledger_property_unlock_idx").on(t.propertyId).where(sql`${t.reason} = 'liberar_imovel'`),
+  ],
+);
+
 export type UserRow = typeof users.$inferSelect;
+export type PaymentRow = typeof payments.$inferSelect;
 export type CompanyProfileRow = typeof companyProfiles.$inferSelect;
 export type PropertyRow = typeof properties.$inferSelect;
 export type PhotoRow = typeof photos.$inferSelect;

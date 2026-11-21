@@ -17,7 +17,8 @@ export class AppError extends Error {
 
 export const badRequest = (message: string, details?: unknown) => new AppError(400, "BAD_REQUEST", message, details);
 export const unauthorized = (message = "Faça login para continuar.") => new AppError(401, "UNAUTHORIZED", message);
-export const notFound = (message = "Não encontrado.") => new AppError(404, "NOT_FOUND", message);
+export const paymentRequired = (message: string) => new AppError(402, "PAYMENT_REQUIRED", message);
+export const notFound =(message = "Não encontrado.") => new AppError(404, "NOT_FOUND", message);
 export const conflict = (message: string, code = "CONFLICT") => new AppError(409, code, message);
 export const unprocessable = (message: string, code = "UNPROCESSABLE") => new AppError(422, code, message);
 

@@ -1,5 +1,6 @@
 import type { ReactNode } from "react";
 import { Link } from "react-router";
+import { cn } from "../lib/cn";
 import { Button } from "./Button";
 import { HomeIcon } from "./icons";
 
@@ -8,10 +9,12 @@ interface AppShellProps {
   onLogout: () => void;
   loggingOut?: boolean;
   mockAi?: boolean;
+  /** Saldo de créditos; undefined enquanto carrega. */
+  credits?: number;
   children: ReactNode;
 }
 
-export function AppShell({ userName, onLogout, loggingOut, mockAi, children }: AppShellProps) {
+export function AppShell({ userName, onLogout, loggingOut, mockAi, credits, children }: AppShellProps) {
   return (
     <div className="min-h-dvh">
       {mockAi && (
@@ -28,6 +31,15 @@ export function AppShell({ userName, onLogout, loggingOut, mockAi, children }: A
             <span className="hidden sm:inline">Staging com recibo</span>
           </Link>
           <div className="flex items-center gap-2">
+            <Link
+              to="/creditos"
+              className={cn(
+                "rounded-lg px-2 py-1.5 text-sm font-medium hover:bg-stone-100",
+                credits === 0 ? "text-red-700" : "text-stone-700",
+              )}
+            >
+              Créditos{credits !== undefined && <span className="ml-1.5 rounded-full bg-stone-100 px-2 py-0.5 text-xs tabular-nums">{credits}</span>}
+            </Link>
             <Link to="/perfil" className="rounded-lg px-2 py-1.5 text-sm font-medium text-stone-700 hover:bg-stone-100">Minha marca</Link>
             <span className="hidden max-w-[30vw] truncate text-sm text-stone-600 sm:inline">{userName}</span>
             <Button variant="ghost" size="sm" onClick={onLogout} loading={loggingOut}>

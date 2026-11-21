@@ -1,7 +1,8 @@
 import type { StagingDetailDTO } from "@imob/shared";
 import { plural } from "../../../shared/lib/format";
 import { Alert } from "../../../shared/ui/Alert";
-import { Button } from "../../../shared/ui/Button";
+import { Link } from "react-router";
+import { Button, buttonClasses } from "../../../shared/ui/Button";
 import { Card } from "../../../shared/ui/Card";
 import { DownloadIcon, SparklesIcon } from "../../../shared/ui/icons";
 import { Lightbox } from "../../../shared/ui/Lightbox";
@@ -83,7 +84,18 @@ export function ChoiceStep({ staging, onEditStyle }: { staging: StagingDetailDTO
               ? `${state.toGenerate * state.variationCount} imagens no total. Cada variação passa pela trava de estrutura.`
               : "Para mais opções de uma foto, use “Gerar novas variações” abaixo dela."}
           </p>
-          {generate.error && <Alert tone="danger">{generate.error}</Alert>}
+          {!staging.propertyUnlocked && !generate.needsCredits && (
+            <p className="text-[11px] leading-snug text-brand-700">
+              A primeira geração usa 1 crédito e libera este imóvel: depois disso, gerar de novo não cobra.
+            </p>
+          )}
+          {generate.needsCredits ? (
+            <Alert tone="warning" title="Sem créditos" action={<Link to="/creditos" className={buttonClasses({ size: "sm" })}>Comprar créditos</Link>}>
+              {generate.error}
+            </Alert>
+          ) : (
+            generate.error && <Alert tone="danger">{generate.error}</Alert>
+          )}
         </Card>
 
         <ChoicePhotoList photos={state.photos} selectedId={selected?.photoId ?? null} onSelect={state.select} />

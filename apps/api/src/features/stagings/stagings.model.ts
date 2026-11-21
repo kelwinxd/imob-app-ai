@@ -174,6 +174,7 @@ export function toStagingDetail(b: StagingBundle): StagingDetailDTO {
     ...toStagingSummary(s, b.photos),
     propertyId: b.property.id,
     propertyTitle: b.property.title,
+    propertyUnlocked: Boolean(b.property.unlockedAt),
     furnitureColors: s.furnitureColors,
     customInstructions: s.customInstructions,
     pageTheme: s.pageTheme,

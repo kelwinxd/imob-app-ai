@@ -4,6 +4,7 @@ import helmet from "helmet";
 import { env } from "./env";
 import { requireAuth } from "./features/auth/auth.middleware";
 import { authRouter } from "./features/auth/auth.routes";
+import { billingRouter, billingWebhookRouter } from "./features/billing/billing.routes";
 import { generationRouter } from "./features/generation/generation.routes";
 import { photosRouter } from "./features/photos/photos.routes";
 import { profileRouter } from "./features/profile/profile.routes";
@@ -25,6 +26,8 @@ export function createApp() {
     res.json({ ok: true, aiMock: env.AI_MOCK });
   });
   app.use("/api/auth", authRouter);
+  app.use("/api/billing/webhook", billingWebhookRouter);
+  app.use("/api/billing", requireAuth, billingRouter);
   app.use("/api/profile", requireAuth, profileRouter);
   app.use("/api/properties", requireAuth, propertiesRouter);
   app.use("/api", requireAuth, photosRouter, stagingsRouter, generationRouter, publishingRouter);
