@@ -146,3 +146,12 @@ O limiar 0,55 ainda **não foi calibrado**. Nos primeiros imóveis reais, anote 
 
 - Conferir as dimensões exigidas por cada portal em `packages/shared/src/domain.ts` (`PORTALS`); os valores atuais são provisórios.
 - Medir o custo real de um imóvel em `medium` e `high`: o comando `gerar` mostra os tokens acumulados, e o custo em dinheiro aparece no painel da OpenAI.
+
+## Testes
+
+```bash
+npm run db:up      # os testes de integração usam o Postgres (banco separado: imob_test)
+npm test           # unidade + integração, com IA e pagamento simulados
+```
+
+Detalhes do que cada teste cobre em [DOCUMENTACAO.md](DOCUMENTACAO.md#10-testes-e-ci). O GitHub Actions roda tudo a cada push (`.github/workflows/ci.yml`).

@@ -5,3 +5,4 @@ fotos/
 *.log
 data/
 .claude/
+dist/

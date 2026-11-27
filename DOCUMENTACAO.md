@@ -361,7 +361,7 @@ Comparação entre o código atual e o escopo do [planejamento](Staging%20com%20
 - ~~**Jobs travados.**~~ Resolvido em 20/11/2026 com a varredura de `apps/api/src/recovery.ts` (seção 4.12). Ainda não há novas tentativas automáticas com backoff: o corretor refaz pela tela.
 - **Custo por geração.** `usage` (tokens) é gravado, mas não há `cost_usd` nem painel de custo e margem.
 - **Logs estruturados** (pino) e observabilidade.
-- **Sem testes automatizados, lint ou CI.** Só `npm run typecheck`, que hoje passa sem erros. Prioridade para testes: regras do pedido livre, `needsGeneration`, `deriveStagingStatus`, cadeia de hashes e selo.
+- ~~**Sem testes automatizados ou CI.**~~ Resolvido em 26/11/2026 (seção 10). Ainda não há lint nem testes de ponta a ponta no navegador (Playwright).
 - `npm audit` aponta 7 vulnerabilidades moderadas nas dependências.
 
 ### 9.4 Conta e usuário
@@ -379,3 +379,40 @@ Comparação entre o código atual e o escopo do [planejamento](Staging%20com%20
 
 - **Portão 1 do planejamento:** teste concierge com 3–5 imóveis reais e 10–15 corretores (≥ 3 histórias espontâneas de reclamação, ≥ 5 aceitando pagar o piloto). O script `npm run concierge` já está pronto para isso.
 - Consulta jurídica antes de vender como "proteção jurídica", e para definir a retenção de dados.
+
+---
+
+## 10. Testes e CI
+
+Vitest, em dois projetos (`vitest.config.ts`). Todos usam **IA e pagamento simulados**: não gastam créditos e não precisam de chaves.
+
+```bash
+npm test                    # tudo
+npm run test:unit           # só unidade (segundos, sem banco)
+npm run test:integration    # só integração (precisa do Postgres: npm run db:up)
+npm run test:watch          # modo contínuo enquanto programa
+```
+
+**Unidade** (arquivos `*.test.ts` ao lado do código):
+
+| Arquivo | O que garante |
+| --- | --- |
+| `packages/shared/src/instructions.test.ts` | Pedido livre: aceita decoração, recusa mexer em paredes/janelas/piso, pessoas, textos, luz e "ignore as regras" |
+| `packages/shared/src/billing.test.ts` | Pacotes coerentes, checkout só com pacote existente, alertas de privacidade e inclusão padrão das fotos |
+| `packages/core/src/seal.test.ts` | Texto do selo (repetidos, "e outros", sem itens) e carimbo na imagem |
+| `packages/core/src/audit-chain.test.ts` | Cadeia de eventos detecta alteração, remoção e evento forjado |
+| `packages/core/src/generation.test.ts` | Pior veredito vence, escolha padrão pula reprovadas, bordas mandam para revisão, proporção da geração, prompt com preservação por último, geração parcial |
+| `apps/api/src/features/stagings/stagings.model.test.ts` | Status derivado da decoração e quando é preciso gerar de novo |
+| `apps/api/src/features/billing/gateways/mercadopago.gateway.test.ts` | Assinatura do webhook, corpo da order, mapeamento de status da Orders API |
+
+**Integração** (`apps/api/test/`): sobe a API real (rotas, fila e worker) num banco separado, `imob_test`, criado sozinho na primeira execução. O banco de desenvolvimento (`imob`) não é tocado. Cada teste cria a própria conta.
+
+| Arquivo | O que garante |
+| --- | --- |
+| `credits.test.ts` | Bônus de cadastro, débito só na primeira geração do imóvel, 402 sem saldo, corrida com 1 crédito |
+| `payments.test.ts` | Checkout, aprovação idempotente, recusa, estorno final, aviso atrasado não desfaz aprovado, valor divergente, webhook |
+| `flow.test.ts` | Fluxo completo até a página pública, downloads, republicar mantém o link, desligar o link, exclusão |
+| `recovery.test.ts` | Jobs interrompidos voltam para falha após duas varreduras, sem derrubar jobs vivos |
+| `security.test.ts` | Uma conta não acessa nada de outra (404), rotas sem login (401), login sem revelar se o e-mail existe |
+
+**CI** (`.github/workflows/ci.yml`): a cada push e pull request, roda typecheck, testes de unidade e build do front num job, e os testes de integração com um Postgres do próprio GitHub em outro. Não usa segredos.

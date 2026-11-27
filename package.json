@@ -13,7 +13,11 @@
     "db:generate": "npm run db:generate -w @imob/api",
     "concierge": "tsx scripts/concierge/cli.ts",
     "typecheck": "tsc -p tsconfig.json && npm run typecheck -w @imob/api && npm run typecheck -w @imob/web",
-    "dev:mock": "concurrently -k -n api,web -c blue,magenta \"npm run dev:mock -w @imob/api\" \"npm run dev -w @imob/web\""
+    "dev:mock": "concurrently -k -n api,web -c blue,magenta \"npm run dev:mock -w @imob/api\" \"npm run dev -w @imob/web\"",
+    "test": "vitest run",
+    "test:unit": "vitest run --project unit",
+    "test:integration": "vitest run --project integration",
+    "test:watch": "vitest"
   },
   "engines": {
     "node": ">=20"
@@ -30,6 +34,7 @@
     "@types/qrcode": "^1.5.6",
     "concurrently": "^9.2.5",
     "tsx": "^4.23.15",
-    "typescript": "^7.0.2"
+    "typescript": "^7.0.2",
+    "vitest": "^4.1.12"
   }
 }

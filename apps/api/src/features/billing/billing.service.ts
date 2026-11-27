@@ -74,7 +74,7 @@ export async function createCheckout(user: UserRow, input: CheckoutInput): Promi
  * Aplica o que o provedor diz sobre um pagamento. Idempotente: webhooks repetidos, fora de ordem ou somados à consulta
  * do retorno do checkout dão o mesmo resultado. Créditos só entram uma vez (índice único em credit_ledger).
  */
-async function applyGatewayPayment(provider: PaymentProvider, gp: GatewayPayment): Promise<void> {
+export async function applyGatewayPayment(provider: PaymentProvider, gp: GatewayPayment): Promise<void> {
   await db.transaction(async (tx) => {
     const [row] = await tx
       .select()

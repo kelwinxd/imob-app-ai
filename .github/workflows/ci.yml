@@ -1,0 +1,57 @@
+# Roda a cada push e pull request. Usa IA e pagamento simulados (AI_MOCK, PAYMENT_PROVIDER=mock):
+# não gasta créditos da OpenAI e não precisa de nenhum segredo configurado no GitHub.
+name: CI
+
+on:
+  push:
+  pull_request:
+
+concurrency:
+  group: ci-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  checks:
+    name: Typecheck e testes de unidade
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 20
+          cache: npm
+      - run: npm ci
+      - run: npm run typecheck
+      - run: npm run test:unit
+      - name: Build do front
+        run: npm run build -w @imob/web
+
+  integration:
+    name: Testes de integração (API + Postgres)
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    services:
+      postgres:
+        image: postgres:17-alpine
+        env:
+          POSTGRES_USER: imob
+          POSTGRES_PASSWORD: imob
+          POSTGRES_DB: imob
+        ports:
+          - 5440:5432
+        options: >-
+          --health-cmd "pg_isready -U imob"
+          --health-interval 3s
+          --health-timeout 3s
+          --health-retries 20
+    env:
+      TEST_DATABASE_URL: postgres://imob:imob@localhost:5440/imob_test
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 20
+          cache: npm
+      - run: npm ci
+      - run: npm run test:integration
